@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>🐝 Spelling Bee 2026</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&family=Baloo+2:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Nunito', sans-serif; background: #FFF9E6; min-height: 100vh; overflow-x: hidden; }
+@keyframes bounceIn { 0%{transform:scale(0.3);opacity:0} 60%{transform:scale(1.18)} 100%{transform:scale(1);opacity:1} }
+@keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+@keyframes starPop { 0%{transform:scale(0)} 70%{transform:scale(1.4)} 100%{transform:scale(1)} }
+@keyframes timerPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.13)} }
+@keyframes micPulse { 0%{box-shadow:0 0 0 0 rgba(232,67,147,0.7)} 70%{box-shadow:0 0 0 24px rgba(232,67,147,0)} 100%{box-shadow:0 0 0 0 rgba(232,67,147,0)} }
+@keyframes waveBounce { 0%,100%{transform:scaleY(0.25)} 50%{transform:scaleY(1)} }
+@keyframes fall { 0%{transform:translateY(0) rotate(0);opacity:1} 100%{transform:translateY(110vh) rotate(720deg);opacity:0} }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const WORDS = [
+  { word:"ERASER",      emoji:"🖍️", meaning:"Borrador",   sentence:"I use an eraser to fix my mistakes." },
+  { word:"SHARPENER",   emoji:"✏️", meaning:"Sacapuntas",  sentence:"I sharpen my pencil with a sharpener." },
+  { word:"MORNING",     emoji:"🌅", meaning:"Mañana",      sentence:"I wake up every morning for school." },
+  { word:"DOCTOR",      emoji:"👨‍⚕️", meaning:"Doctor",      sentence:"The doctor helps me when I am sick." },
+  { word:"FIREFIGHTER", emoji:"🚒", meaning:"Bombero",     sentence:"The firefighter saves people from fires." },
+  { word:"EXCITED",     emoji:"🤩", meaning:"Emocionado",  sentence:"I am excited about the spelling bee!" }
+];
+const VOWELS = new Set(["A","E","I","O","U"]);
+
+function speak(text, rate = 0.82) {
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US"; u.rate = rate; u.pitch = 1.05;
+  window.speechSynthesis.speak(u);
+}
+
+function parseSpelling(text) {
+  const clean = text.toUpperCase().trim();
+  const separated = clean.replace(/[-–,.]/g, " ").split(/\s+/).filter(Boolean);
+  if (separated.length > 1 && separated.every(t => t.length === 1 && /[A-Z]/.test(t))) return separated;
+  return clean.replace(/[^A-Z]/g, "").split("");
+}
+
+function scoreSpelling(parsed, target) {
+  if (parsed.join("") === target) return 100;
+  let m = 0;
+  for (let i = 0; i < Math.min(parsed.length, target.length); i++)
+    if (parsed[i] === target[i]) m++;
+  return m;
+}
+
+function Confetti({ active }) {
+  if (!active) return null;
+  const colors = ["#FFD700","#FF8C00","#74b9ff","#55efc4","#fd79a8","#a29bfe"];
+  return (
+    <div style={{position:"fixed",inset:0,pointerEvents:"none",zIndex:9999,overflow:"hidden"}}>
+      {Array.from({length:50},(_,i)=>(
+        <div key={i} style={{
+          position:"absolute", left:Math.random()*100+"vw", top:"-12px",
+          width:7+Math.random()*9+"px", height:7+Math.random()*9+"px",
+          borderRadius:Math.random()>0.5?"50%":"2px",
+          background:colors[i%colors.length],
+          animation:`fall ${2+Math.random()*2}s ${Math.random()*0.5}s linear forwards`
+        }}/>
+      ))}
+    </div>
+  );
+}
+
+function LetterBox({ letter, state, delay=0 }) {
+  const bg = {
+    pending: "#dfe6e9", vowel: "linear-gradient(135deg,#ff7675,#d63031)",
+    cons: "linear-gradient(135deg,#74b9ff,#0984e3)",
+    correct: "linear-gradient(135deg,#55efc4,#00b894)",
+    wrong: "linear-gradient(135deg,#ff7675,#d63031)"
+  };
+  return (
+    <div style={{
+      width:46,height:52,borderRadius:11,
+      display:"flex",alignItems:"center",justifyContent:"center",
+      background:bg[state]||bg.cons, color:state==="pending"?"#dfe6e9":"white",
+      fontFamily:"'Baloo 2',cursive",fontSize:"1.6rem",fontWeight:800,
+      boxShadow:state==="correct"?"0 4px 14px rgba(0,184,148,0.45)":state==="wrong"?"0 4px 14px rgba(214,48,49,0.3)":"none",
+      transform:state==="correct"?"scale(1.12)":state==="wrong"?"scale(0.92)":"scale(1)",
+      transition:"all 0.35s ease",
+    }}>
+      {state!=="pending"?letter:""}
+    </div>
+  );
+}
+
+function App() {
+  const [tab, setTab] = useState("voice");
+  const [wordIdx, setWordIdx] = useState(0);
+  const [wordResults, setWordResults] = useState(Array(WORDS.length).fill(null));
+  const [mastered, setMastered] = useState(new Set());
+  const [micState, setMicState] = useState("idle");
+  const [micStatus, setMicStatus] = useState("Presiona el micrófono y deletrea letra por letra");
+  const [transcript, setTranscript] = useState("");
+  const [letterStates, setLetterStates] = useState(Array(WORDS[0].word.length).fill("pending"));
+  const [result, setResult] = useState(null);
+  const [comparison, setComparison] = useState([]);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [timerLeft, setTimerLeft] = useState(30);
+  const [scores, setScores] = useState({correct:0,wrong:0,best:null});
+  const [lrnIdx, setLrnIdx] = useState(0);
+  const recRef = useRef(null);
+  const timerRef = useRef(null);
+  const startTimeRef = useRef(null);
+  const lockedRef = useRef(false);
+  const word = WORDS[wordIdx];
+  const urgent = timerLeft <= 10;
+
+  useEffect(() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { setMicState("disabled"); setMicStatus("⚠️ Usa Chrome para el micrófono"); }
+  }, []);
+
+  useEffect(() => { resetWord(); }, [wordIdx]);
+
+  function resetWord() {
+    stopMic(); stopTimer();
+    lockedRef.current = false;
+    setTranscript(""); setResult(null); setComparison([]);
+    setShowConfetti(false); setTimerLeft(30);
+    const w = WORDS[wordIdx];
+    setLetterStates(w.word.split("").map(l => VOWELS.has(l)?"vowel":"cons"));
+    setMicState("idle");
+    setMicStatus("Presiona el micrófono y deletrea letra por letra");
+    setTimeout(() => speak(w.word, 0.8), 400);
+  }
+
+  function stopTimer() {
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+  }
+
+  function startTimer() {
+    let t = 30; setTimerLeft(30);
+    timerRef.current = setInterval(() => {
+      t--; setTimerLeft(t);
+      if (t <= 0) { clearInterval(timerRef.current); if (!lockedRef.current) onTimeout(); }
+    }, 1000);
+  }
+
+  function onTimeout() {
+    lockedRef.current = true; stopMic(); stopTimer();
+    setMicState("done");
+    setLetterStates(WORDS[wordIdx].word.split("").map(()=>"wrong"));
+    setResult({correct:false,elapsed:"30+",spoken:[],wrongLetters:[],timeout:true});
+    setMicStatus("⏰ ¡Tiempo! Escucha la respuesta correcta");
+    speak("Time is up! The word is " + WORDS[wordIdx].word + ". " + WORDS[wordIdx].word.split("").join(". ") + ". " + WORDS[wordIdx].word, 0.75);
+    setWordResults(prev=>{const n=[...prev];n[wordIdx]="wrong";return n;});
+  }
+
+  function stopMic() {
+    if (recRef.current) { try{recRef.current.stop();}catch(e){} recRef.current = null; }
+    setMicState(p => p==="listening"?"idle":p);
+  }
+
+  function toggleMic() {
+    if (lockedRef.current) return;
+    if (micState==="listening") { stopMic(); return; }
+    navigator.mediaDevices.getUserMedia({audio:true})
+      .then(() => launchRec())
+      .catch(() => {
+        setMicState("disabled");
+        setMicStatus("⚠️ Permiso denegado. Ve a Ajustes del navegador → Micrófono → Permitir");
+      });
+  }
+
+  function launchRec() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new SR();
+    recRef.current = rec;
+    rec.lang="en-US"; rec.continuous=false; rec.interimResults=true; rec.maxAlternatives=5;
+    rec.onstart = () => {
+      setMicState("listening");
+      setMicStatus("🎤 Escuchando… deletrea letra por letra");
+      setTranscript(""); startTimer(); startTimeRef.current = Date.now();
+    };
+    rec.onresult = (e) => {
+      let interim="", final="";
+      for(let i=e.resultIndex;i<e.results.length;i++){
+        const t=e.results[i][0].transcript;
+        if(e.results[i].isFinal) final+=t; else interim+=t;
+      }
+      const display=(final||interim).trim();
+      setTranscript(display);
+      if(final){ stopMic(); stopTimer(); evaluate(final.trim(), e.results[e.resultIndex]); }
+    };
+    rec.onerror = (e) => {
+      stopMic(); stopTimer();
+      if(e.error==="not-allowed"||e.error==="permission-denied"){
+        setMicState("disabled");
+        setMicStatus("⚠️ Permiso denegado. Activa el micrófono en Ajustes del navegador");
+      } else if(e.error==="no-speech"){
+        setMicState("idle"); setMicStatus("🔇 No se escuchó nada. ¡Habla más fuerte!");
+      } else {
+        setMicState("idle"); setMicStatus("Intenta de nuevo.");
+      }
+    };
+    rec.onend = () => { if(!lockedRef.current) setMicState("idle"); };
+    try { rec.start(); } catch(err){ setMicState("idle"); }
+  }
+
+  function evaluate(raw, resultObj) {
+    lockedRef.current = true;
+    const elapsed = startTimeRef.current ? ((Date.now()-startTimeRef.current)/1000).toFixed(1) : "--";
+    const target = word.word;
+    let alts=[raw];
+    if(resultObj) for(let i=0;i<resultObj.length;i++) alts.push(resultObj[i].transcript);
+    let best=null, bestScore=-1;
+    for(const a of alts){ const p=parseSpelling(a); const s=scoreSpelling(p,target); if(s>bestScore){bestScore=s;best=p;} }
+    const spoken = best||parseSpelling(raw);
+    const isCorrect = spoken.join("")===target;
+    const wrongLetters = target.split("").filter((l,i)=>spoken[i]!==l);
+    setLetterStates(target.split("").map((l,i)=>spoken[i]===l?"correct":"wrong"));
+    setComparison(target.split("").map((l,i)=>({expected:l,got:spoken[i]||"?",ok:spoken[i]===l,isVowel:VOWELS.has(l)})));
+    setResult({correct:isCorrect,elapsed,spoken,wrongLetters,timeout:false});
+    setMicState("done");
+    if(isCorrect){
+      setMicStatus("🏆 ¡Perfecto!");
+      setScores(p=>({correct:p.correct+1,wrong:p.wrong,best:p.best===null||parseFloat(elapsed)<p.best?parseFloat(elapsed):p.best}));
+      setMastered(p=>new Set([...p,target]));
+      setShowConfetti(true); setTimeout(()=>setShowConfetti(false),3500);
+      speak("Excellent! Perfect spelling!",0.9);
+      setWordResults(p=>{const n=[...p];n[wordIdx]="correct";return n;});
+    } else {
+      setMicStatus("💪 ¡Casi! Escucha la pronunciación correcta");
+      setScores(p=>({...p,wrong:p.wrong+1}));
+      setTimeout(()=>speak(target+". Correct: "+target.split("").join(". ")+". "+target,0.73),500);
+      setWordResults(p=>{const n=[...p];n[wordIdx]="wrong";return n;});
+    }
+  }
+
+  const btn = (label, onClick, bg, shadow) => (
+    <button onClick={onClick} style={{padding:"10px 20px",border:"none",borderRadius:50,
+      background:bg,color:"white",fontFamily:"'Nunito',sans-serif",fontWeight:800,
+      fontSize:"0.9rem",cursor:"pointer",boxShadow:shadow,transition:"all 0.2s"}}>
+      {label}
+    </button>
+  );
+
+  const micColors = {
+    idle:     {bg:"linear-gradient(135deg,#74b9ff,#0984e3)",shadow:"0 6px 22px rgba(9,132,227,0.4)",icon:"🎤",anim:"none"},
+    listening:{bg:"linear-gradient(135deg,#fd79a8,#e84393)",shadow:"none",icon:"🔴",anim:"micPulse 1s ease infinite"},
+    done:     {bg:"linear-gradient(135deg,#55efc4,#00b894)",shadow:"0 6px 22px rgba(0,184,148,0.4)",icon:"✅",anim:"none"},
+    disabled: {bg:"linear-gradient(135deg,#dfe6e9,#b2bec3)",shadow:"none",icon:"🚫",anim:"none"},
+  };
+  const mc = micColors[lockedRef.current?"done":micState]||micColors.idle;
+
+  return (
+    <div style={{fontFamily:"'Nunito',sans-serif",background:"#FFF9E6",minHeight:"100vh",overflowX:"hidden"}}>
+      <Confetti active={showConfetti}/>
+
+      {/* Header */}
+      <div style={{background:"linear-gradient(135deg,#FFD700,#FF8C00)",padding:"16px 20px",textAlign:"center",boxShadow:"0 4px 20px rgba(255,140,0,0.4)"}}>
+        <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"clamp(1.4rem,5vw,2.2rem)",fontWeight:800,color:"white",textShadow:"2px 2px 0 rgba(0,0,0,0.15)"}}>🐝 Spelling Bee 2026</div>
+        <div style={{color:"rgba(255,255,255,0.9)",fontSize:"0.85rem",marginTop:2}}>Gotita de Cielo · 1er Grado</div>
+      </div>
+
+      {/* Stars */}
+      <div style={{display:"flex",justifyContent:"center",gap:10,padding:"10px 16px",background:"white",borderBottom:"1px solid #f0f0f0",flexWrap:"wrap"}}>
+        {WORDS.map((w,i)=>(
+          <div key={i} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+            <span style={{fontSize:"1.4rem",filter:mastered.has(w.word)?"none":"grayscale(1) opacity(0.25)",transition:"all 0.3s"}}>⭐</span>
+            <span style={{fontSize:"0.6rem",fontWeight:800,color:"#aaa",textTransform:"uppercase"}}>{w.word.substring(0,3)}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Tabs */}
+      <div style={{display:"flex",gap:6,padding:"10px 14px",background:"white",boxShadow:"0 2px 10px rgba(0,0,0,0.06)",overflowX:"auto"}}>
+        {[["voice","🎤 Modo Voz"],["learn","📚 Aprender"],["words","📋 Palabras"]].map(([id,label])=>(
+          <button key={id} onClick={()=>{setTab(id);if(id!=="voice")stopMic();}} style={{
+            flex:"0 0 auto",padding:"9px 16px",border:"none",borderRadius:50,
+            fontFamily:"'Nunito',sans-serif",fontWeight:700,fontSize:"0.8rem",cursor:"pointer",whiteSpace:"nowrap",
+            background:tab===id?"linear-gradient(135deg,#FFD700,#FF8C00)":"#f0f0f0",
+            color:tab===id?"white":"#888",
+            boxShadow:tab===id?"0 3px 10px rgba(255,140,0,0.35)":"none",transition:"all 0.2s"
+          }}>{label}</button>
+        ))}
+      </div>
+
+      <div style={{maxWidth:660,margin:"0 auto",padding:"14px 14px 30px"}}>
+
+        {/* VOICE MODE */}
+        {tab==="voice" && (
+          <div style={{background:"white",borderRadius:24,padding:22,boxShadow:"0 8px 30px rgba(0,0,0,0.07)"}}>
+            <div style={{textAlign:"center",marginBottom:14}}>
+              <div style={{fontSize:"4rem",animation:"bounceIn 0.5s ease"}}>{word.emoji}</div>
+              <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"1.9rem",fontWeight:800,color:"#2d3436",margin:"6px 0 2px"}}>{word.word}</div>
+              <div style={{fontSize:"0.82rem",color:"#aaa",fontWeight:700}}>{word.meaning}</div>
+            </div>
+
+            {/* Letters */}
+            <div style={{display:"flex",justifyContent:"center",gap:6,flexWrap:"wrap",margin:"10px 0"}}>
+              {word.word.split("").map((l,i)=><LetterBox key={i} letter={l} state={letterStates[i]} delay={i*0.07}/>)}
+            </div>
+
+            {/* Timer */}
+            <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,margin:"8px 0"}}>
+              <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"2rem",fontWeight:800,minWidth:54,textAlign:"center",
+                color:urgent?"#e17055":"#FF8C00",animation:urgent&&micState==="listening"?"timerPulse 0.5s infinite":"none",transition:"color 0.3s"}}>
+                {timerLeft}s
+              </div>
+              <div style={{flex:1,background:"#eee",borderRadius:20,height:10,overflow:"hidden",maxWidth:180}}>
+                <div style={{height:"100%",borderRadius:20,transition:"width 0.9s linear, background 0.3s",
+                  width:(timerLeft/30*100)+"%",
+                  background:urgent?"linear-gradient(90deg,#ff7675,#d63031)":"linear-gradient(90deg,#FFD700,#FF8C00)"}}/>
+              </div>
+            </div>
+
+            {/* Mic */}
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:10,margin:"16px 0 12px"}}>
+              <button onClick={toggleMic} style={{
+                width:88,height:88,borderRadius:"50%",border:"none",
+                cursor:micState==="disabled"?"not-allowed":"pointer",
+                background:mc.bg,color:"white",fontSize:"2.2rem",
+                boxShadow:mc.shadow,animation:mc.anim,transition:"all 0.2s"
+              }}>{mc.icon}</button>
+              {micState==="listening" && (
+                <div style={{display:"flex",alignItems:"center",gap:4,height:34}}>
+                  {[0,0.1,0.2,0.3,0.4,0.15,0.25].map((d,i)=>(
+                    <div key={i} style={{width:5,borderRadius:3,background:"linear-gradient(135deg,#fd79a8,#e84393)",
+                      height:"100%",minHeight:4,animation:`waveBounce 0.5s ${d}s ease infinite`}}/>
+                  ))}
+                </div>
+              )}
+              <div style={{fontSize:"0.87rem",fontWeight:700,textAlign:"center",
+                color:micState==="listening"?"#e84393":result?.correct?"#00b894":result?"#e17055":"#636e72",
+                minHeight:20,padding:"0 10px"}}>
+                {micStatus}
+              </div>
+            </div>
+
+            {/* Transcript */}
+            {transcript && (
+              <div style={{background:"#f8f9fa",border:"2px solid #FF8C00",borderRadius:14,
+                padding:"11px 16px",textAlign:"center",margin:"8px 0",
+                fontFamily:"'Baloo 2',cursive",fontSize:"1.1rem",fontWeight:700,color:"#2d3436",
+                animation:"fadeUp 0.3s ease"}}>
+                🎧 "{transcript}"
+              </div>
+            )}
+
+            {/* Letter comparison */}
+            {comparison.length>0 && (
+              <div style={{background:"#f8f9fa",borderRadius:14,padding:14,margin:"10px 0",animation:"fadeUp 0.35s ease"}}>
+                <div style={{fontSize:"0.75rem",fontWeight:800,color:"#aaa",textTransform:"uppercase",letterSpacing:"0.5px",marginBottom:10}}>📊 Análisis letra por letra:</div>
+                <div style={{display:"flex",justifyContent:"center",gap:8,flexWrap:"wrap"}}>
+                  {comparison.map((c,i)=>(
+                    <div key={i} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+                      <div style={{width:42,height:46,borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",
+                        background:c.isVowel?"linear-gradient(135deg,#ff7675,#d63031)":"linear-gradient(135deg,#74b9ff,#0984e3)",
+                        color:"white",fontFamily:"'Baloo 2',cursive",fontSize:"1.4rem",fontWeight:800}}>
+                        {c.expected}
+                      </div>
+                      <div style={{fontSize:"0.65rem",fontWeight:800,padding:"2px 6px",borderRadius:6,
+                        background:c.ok?"#d4edda":"#fce8e6",color:c.ok?"#00b894":"#e17055"}}>
+                        {c.ok?"✓":(c.got==="?"?"?":c.got)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Result */}
+            {result && (
+              <div style={{borderRadius:18,padding:16,textAlign:"center",margin:"10px 0",animation:"fadeUp 0.4s ease",
+                background:result.timeout?"linear-gradient(135deg,#fff3cd,#ffeaa7)":result.correct?"linear-gradient(135deg,#d4edda,#a8e6cf)":"linear-gradient(135deg,#fce8e6,#ffd3cd)",
+                border:`2px solid ${result.timeout?"#fdcb6e":result.correct?"#00b894":"#e17055"}`}}>
+                <div style={{fontSize:"2.8rem"}}>{result.timeout?"⏰":result.correct?"🏆":"💪"}</div>
+                <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"1.3rem",fontWeight:800,margin:"6px 0 4px"}}>
+                  {result.timeout?"¡Se acabó el tiempo!":result.correct?"¡PERFECTO!":"¡Casi! Inténtalo de nuevo"}
+                </div>
+                <div style={{fontSize:"0.88rem",color:"#555",fontWeight:700}}>
+                  {result.correct?word.word.split("").join(" - "):`Correcto: ${word.word.split("").join(" - ")}`}
+                </div>
+                {!result.correct&&result.wrongLetters?.length>0&&(
+                  <div style={{fontSize:"0.82rem",color:"#e17055",fontWeight:800,marginTop:6}}>
+                    ⚠️ Letras con error: {result.wrongLetters.join(", ")}
+                  </div>
+                )}
+                {result.correct&&<div style={{fontSize:"1rem",fontWeight:900,color:"#FF8C00",marginTop:6}}>⏱️ Tiempo: {result.elapsed}s</div>}
+              </div>
+            )}
+
+            {/* Buttons */}
+            <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:12}}>
+              {btn("🔊 Escuchar",()=>speak(word.word,0.8),"linear-gradient(135deg,#74b9ff,#0984e3)","0 4px 14px rgba(9,132,227,0.35)")}
+              {result&&btn("🔄 Reintentar",resetWord,"linear-gradient(135deg,#ffeaa7,#fdcb6e)","0 4px 14px rgba(253,203,110,0.35)")}
+              {result&&btn("➡️ Siguiente",()=>setWordIdx((wordIdx+1)%WORDS.length),"linear-gradient(135deg,#fd79a8,#e84393)","0 4px 14px rgba(232,67,147,0.35)")}
+            </div>
+
+            {/* Scores */}
+            <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:14}}>
+              {[["✅",scores.correct,"linear-gradient(135deg,#55efc4,#00b894)"],
+                ["❌",scores.wrong,"linear-gradient(135deg,#fd79a8,#e84393)"],
+                ["⏱️ Mejor",scores.best!==null?scores.best+"s":"--","linear-gradient(135deg,#a29bfe,#6c5ce7)"]
+              ].map(([l,v,bg])=>(
+                <div key={l} style={{padding:"6px 16px",borderRadius:50,background:bg,color:"white",fontWeight:800,fontSize:"0.85rem",boxShadow:"0 3px 10px rgba(0,0,0,0.15)"}}>
+                  {l}: {v}
+                </div>
+              ))}
+            </div>
+
+            {/* Dots */}
+            <div style={{display:"flex",justifyContent:"center",gap:8,marginTop:14}}>
+              {WORDS.map((w,i)=>(
+                <div key={i} onClick={()=>setWordIdx(i)} title={w.word} style={{
+                  width:12,height:12,borderRadius:"50%",cursor:"pointer",
+                  background:i===wordIdx?"#FF8C00":wordResults[i]==="correct"?"#00b894":wordResults[i]==="wrong"?"#e17055":"#ddd",
+                  transform:i===wordIdx?"scale(1.4)":"scale(1)",transition:"all 0.3s"
+                }}/>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* LEARN MODE */}
+        {tab==="learn" && (
+          <div style={{background:"white",borderRadius:24,padding:22,boxShadow:"0 8px 30px rgba(0,0,0,0.07)",textAlign:"center"}}>
+            <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"1.2rem",fontWeight:800,marginBottom:14}}>📚 Aprende el formato</div>
+            <div style={{fontSize:"3.8rem",animation:"bounceIn 0.5s ease"}}>{WORDS[lrnIdx].emoji}</div>
+            <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"1.7rem",fontWeight:800,margin:"8px 0 2px"}}>{WORDS[lrnIdx].word}</div>
+            <div style={{fontSize:"0.82rem",color:"#aaa",fontWeight:700,marginBottom:14}}>{WORDS[lrnIdx].meaning}</div>
+            <div style={{display:"flex",justifyContent:"center",gap:6,flexWrap:"wrap",margin:"12px 0"}}>
+              {WORDS[lrnIdx].word.split("").map((l,i)=><LetterBox key={i} letter={l} state={VOWELS.has(l)?"vowel":"cons"} delay={i*0.08}/>)}
+            </div>
+            <div style={{background:"#fff8e1",borderRadius:12,padding:12,margin:"12px 0",fontSize:"0.87rem",color:"#e17055",fontWeight:700,lineHeight:1.6}}>
+              🗣️ Di en voz alta así:<br/>
+              <span style={{color:"#0984e3",fontFamily:"'Baloo 2',cursive",fontSize:"1rem"}}>
+                "{WORDS[lrnIdx].word} / {WORDS[lrnIdx].word.split("").join(" - ")} / {WORDS[lrnIdx].word}"
+              </span>
+            </div>
+            <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",margin:"14px 0"}}>
+              {btn("🔊 Escuchar",()=>speak(WORDS[lrnIdx].word,0.82),"linear-gradient(135deg,#74b9ff,#0984e3)","0 4px 14px rgba(9,132,227,0.3)")}
+              {btn("🔤 Deletrear",()=>speak(WORDS[lrnIdx].word+". "+WORDS[lrnIdx].word.split("").join(". ")+". "+WORDS[lrnIdx].word,0.72),"linear-gradient(135deg,#a29bfe,#6c5ce7)","0 4px 14px rgba(108,92,231,0.3)")}
+              {btn("➡️ Siguiente",()=>setLrnIdx((lrnIdx+1)%WORDS.length),"linear-gradient(135deg,#fd79a8,#e84393)","0 4px 14px rgba(232,67,147,0.3)")}
+            </div>
+            <div style={{display:"flex",justifyContent:"center",gap:8}}>
+              {WORDS.map((_,i)=>(
+                <div key={i} onClick={()=>setLrnIdx(i)} style={{width:12,height:12,borderRadius:"50%",cursor:"pointer",
+                  background:i===lrnIdx?"#FF8C00":"#ddd",transform:i===lrnIdx?"scale(1.4)":"scale(1)",transition:"all 0.3s"}}/>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* WORDS MODE */}
+        {tab==="words" && (
+          <div style={{background:"white",borderRadius:24,padding:22,boxShadow:"0 8px 30px rgba(0,0,0,0.07)"}}>
+            <div style={{fontFamily:"'Baloo 2',cursive",fontSize:"1.2rem",fontWeight:800,marginBottom:14,textAlign:"center"}}>📋 Las 6 Palabras</div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(130px,1fr))",gap:10}}>
+              {WORDS.map((w,i)=>(
+                <div key={i} onClick={()=>speak(w.word+". "+w.word.split("").join(". ")+". "+w.word,0.75)} style={{
+                  background:mastered.has(w.word)?"#f0fff4":"white",
+                  border:`3px solid ${mastered.has(w.word)?"#00b894":"#f0f0f0"}`,
+                  borderRadius:16,padding:"14px 10px",textAlign:"center",cursor:"pointer",transition:"all 0.25s"
+                }}>
+                  <div style={{fontSize:"2.2rem"}}>{w.emoji}</div>
+                  <div style={{fontFamily:"'Baloo 2',cursive",fontWeight:800,fontSize:"0.95rem",color:"#2d3436",marginTop:5}}>{w.word}</div>
+                  <div style={{fontSize:"0.7rem",color:"#636e72",marginTop:2,fontWeight:700}}>{w.meaning}</div>
+                  <div style={{fontSize:"0.65rem",color:mastered.has(w.word)?"#00b894":"#aaa",marginTop:3,fontWeight:700}}>
+                    {mastered.has(w.word)?"✅ Dominada":"🔊 Toca para escuchar"}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{background:"#fff8e1",borderRadius:14,padding:13,fontSize:"0.83rem",color:"#e17055",fontWeight:700,marginTop:14,lineHeight:1.6}}>
+              💡 <strong>Formato del concurso:</strong><br/>
+              <span style={{color:"#0984e3"}}>"ERASER / E - R - A - S - E - R / ERASER"</span>
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
