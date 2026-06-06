@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>🐝 Spelling Bee - Mi Práctica</title>
+<style>
+  :root{
+    --azul:#2f9be0; --azul-osc:#1d7ec0; --amar:#ffd23f; --verde:#3ec96a;
+    --rojo:#ff5d5d; --morado:#8b6df0; --rosa:#ff7eb6; --naranja:#ff9f43;
+    --fondo:#eaf6ff; --texto:#23394d;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;}
+  body{
+    font-family:'Trebuchet MS','Segoe UI',system-ui,sans-serif;
+    background:linear-gradient(160deg,#eaf6ff 0%,#dff0ff 60%,#cfeaff 100%);
+    color:var(--texto); overflow-x:hidden; user-select:none;
+  }
+  .app{max-width:880px;margin:0 auto;min-height:100%;padding:14px;position:relative;}
+  .screen{display:none;animation:pop .35s ease;}
+  .screen.active{display:block;}
+  @keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+
+  /* Barra superior */
+  .topbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+  .btn-back{
+    background:#fff;border:none;border-radius:50%;width:54px;height:54px;font-size:26px;
+    box-shadow:0 4px 0 #c5dcee;cursor:pointer;color:var(--azul-osc);
+  }
+  .btn-back:active{transform:translateY(3px);box-shadow:0 1px 0 #c5dcee;}
+  .title{font-size:26px;font-weight:bold;color:var(--azul-osc);text-shadow:0 2px 0 #fff;}
+
+  /* Inicio */
+  .hero{text-align:center;padding:8px 0 6px;}
+  .hero .bee{font-size:80px;display:inline-block;animation:fly 2.6s ease-in-out infinite;}
+  @keyframes fly{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-12px) rotate(4deg)}}
+  .hero h1{font-size:34px;color:var(--azul-osc);margin:6px 0;text-shadow:0 3px 0 #fff;}
+  .hero p{font-size:18px;color:#5b7488;margin:0 0 6px;}
+
+  /* Grilla de palabras */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:6px;}
+  @media(max-width:560px){.grid{grid-template-columns:repeat(2,1fr);}}
+  .word-card{
+    background:#fff;border-radius:22px;padding:14px 8px 12px;text-align:center;cursor:pointer;
+    box-shadow:0 6px 0 #cfe2f1;border:3px solid #fff;transition:transform .12s;position:relative;
+  }
+  .word-card:active{transform:translateY(4px);box-shadow:0 2px 0 #cfe2f1;}
+  .word-card .emoji{font-size:54px;display:block;line-height:1;}
+  .word-card .name{font-size:19px;font-weight:bold;margin-top:6px;color:var(--texto);}
+  .word-card .stars{font-size:16px;margin-top:2px;height:18px;color:var(--amar);letter-spacing:1px;}
+
+  /* Menú de modos */
+  .modes{display:flex;flex-direction:column;gap:14px;margin-top:8px;}
+  .mode-card{
+    display:flex;align-items:center;gap:16px;background:#fff;border:none;border-radius:22px;
+    padding:16px 18px;cursor:pointer;box-shadow:0 6px 0 #cfe2f1;text-align:left;width:100%;
+  }
+  .mode-card:active{transform:translateY(4px);box-shadow:0 2px 0 #cfe2f1;}
+  .mode-card .ic{font-size:42px;flex:0 0 auto;}
+  .mode-card .txt b{font-size:21px;color:var(--azul-osc);}
+  .mode-card .txt span{display:block;font-size:15px;color:#6b8093;margin-top:2px;}
+  .chosen-word{
+    text-align:center;background:#fff;border-radius:22px;padding:10px;margin-bottom:6px;
+    box-shadow:0 5px 0 #cfe2f1;
+  }
+  .chosen-word .emoji{font-size:48px;}
+  .chosen-word .name{font-size:24px;font-weight:bold;color:var(--texto);}
+
+  /* Zona de juego genérica */
+  .stage{
+    background:#fff;border-radius:26px;padding:18px;margin-top:8px;
+    box-shadow:0 8px 0 #cfe2f1;text-align:center;min-height:60vh;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  }
+  .big-emoji{font-size:90px;line-height:1;}
+  .word-big{font-size:30px;font-weight:bold;color:#5b7488;letter-spacing:1px;}
+
+  /* Casillas de letras */
+  .letters{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;}
+  .tile{
+    width:58px;height:68px;border-radius:16px;background:#eef5fb;border:3px solid #d7e8f5;
+    display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:bold;
+    color:var(--azul-osc);text-transform:uppercase;transition:all .2s;
+  }
+  .tile.show{background:var(--amar);border-color:#e9b800;color:#7a5a00;
+    transform:scale(1.18);box-shadow:0 4px 12px rgba(0,0,0,.15);}
+  .tile.ok{background:var(--verde);border-color:#2ba74f;color:#fff;transform:scale(1.08);}
+  .tile.bad{background:var(--rojo);border-color:#d63b3b;color:#fff;animation:shake .4s;}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+  .tile.empty{color:transparent;}
+
+  /* Botones grandes */
+  .big-btn{
+    border:none;border-radius:20px;padding:16px 28px;font-size:22px;font-weight:bold;
+    cursor:pointer;color:#fff;font-family:inherit;box-shadow:0 5px 0 rgba(0,0,0,.18);
+    display:inline-flex;align-items:center;gap:10px;
+  }
+  .big-btn:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.18);}
+  .b-azul{background:var(--azul);} .b-verde{background:var(--verde);}
+  .b-amar{background:var(--amar);color:#7a5a00;} .b-morado{background:var(--morado);}
+  .b-naranja{background:var(--naranja);} .b-rosa{background:var(--rosa);}
+  .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;}
+
+  /* Opciones de letras (juegos) */
+  .options{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;}
+  .opt{
+    width:78px;height:88px;border-radius:18px;background:var(--azul);color:#fff;border:none;
+    font-size:42px;font-weight:bold;cursor:pointer;box-shadow:0 5px 0 var(--azul-osc);
+  }
+  .opt:active{transform:translateY(4px);box-shadow:0 1px 0 var(--azul-osc);}
+  .opt.c1{background:var(--morado);box-shadow:0 5px 0 #6d4fd0;}
+  .opt.c2{background:var(--naranja);box-shadow:0 5px 0 #e07e1f;}
+  .opt.c3{background:var(--rosa);box-shadow:0 5px 0 #e05b97;}
+
+  /* HUD (vidas, tiempo) */
+  .hud{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:24px;font-weight:bold;}
+  .hud .lives{color:var(--rojo);} .hud .timer{color:var(--azul-osc);}
+  .hud .timer.warn{color:var(--rojo);animation:blink .6s infinite;}
+  @keyframes blink{50%{opacity:.4}}
+
+  /* Atrapa la letra */
+  #catchArea{position:relative;width:100%;height:54vh;background:#f0f8ff;border-radius:18px;
+    overflow:hidden;border:3px solid #d7e8f5;}
+  .falling{position:absolute;width:60px;height:60px;border-radius:50%;display:flex;
+    align-items:center;justify-content:center;font-size:32px;font-weight:bold;color:#fff;cursor:pointer;}
+
+  /* Mensaje grande */
+  .msg{font-size:24px;font-weight:bold;color:var(--azul-osc);min-height:30px;}
+  .hint{font-size:16px;color:#7b90a3;}
+
+  /* Confeti */
+  #confetti{position:fixed;inset:0;pointer-events:none;z-index:50;}
+
+  /* Resultado concurso */
+  .result-card{background:#fff;border-radius:24px;padding:24px;box-shadow:0 8px 0 #cfe2f1;text-align:center;}
+  .result-card .big{font-size:70px;}
+  .result-card h2{font-size:30px;margin:6px 0;}
+  .mic-dot{width:16px;height:16px;border-radius:50%;background:var(--rojo);display:inline-block;
+    margin-right:8px;animation:blink .8s infinite;}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- INICIO -->
+  <section id="home" class="screen active">
+    <div class="hero">
+      <span class="bee">🐝</span>
+      <h1>Spelling Bee</h1>
+      <p>¡Aprende a deletrear jugando!</p>
+    </div>
+    <h3 style="text-align:center;color:#5b7488;">Toca una palabra 👇</h3>
+    <div id="wordGrid" class="grid"></div>
+  </section>
+
+  <!-- MENU DE MODOS -->
+  <section id="menu" class="screen">
+    <div class="topbar">
+      <button class="btn-back" onclick="go('home')">⬅️</button>
+      <span class="title">Elige un juego</span>
+    </div>
+    <div id="chosenWord" class="chosen-word"></div>
+    <div class="modes">
+      <button class="mode-card" onclick="startWatch()">
+        <span class="ic">👁️</span>
+        <span class="txt"><b>Ver y Escuchar</b><span>Mira cómo se deletrea</span></span>
+      </button>
+      <button class="mode-card" onclick="startPractice()">
+        <span class="ic">🎤</span>
+        <span class="txt"><b>Practica conmigo</b><span>Repite cada letra en voz alta</span></span>
+      </button>
+      <button class="mode-card" onclick="startNext()">
+        <span class="ic">🧩</span>
+        <span class="txt"><b>¿Cuál letra sigue?</b><span>Elige la letra correcta</span></span>
+      </button>
+      <button class="mode-card" onclick="startCatch()">
+        <span class="ic">⭐</span>
+        <span class="txt"><b>Atrapa la letra</b><span>Toca las letras en orden</span></span>
+      </button>
+      <button class="mode-card" onclick="startContest()">
+        <span class="ic">🏆</span>
+        <span class="txt"><b>Modo Concurso</b><span>Como el día real, ¡con reloj!</span></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- VER Y ESCUCHAR -->
+  <section id="watch" class="screen">
+    <div class="topbar">
+      <button class="btn-back" onclick="go('menu')">⬅️</button>
+      <span class="title">Ver y Escuchar</span>
+    </div>
+    <div class="stage">
+      <div class="big-emoji" id="watchEmoji">🐝</div>
+      <div class="letters" id="watchLetters"></div>
+      <div class="msg" id="watchMsg"></div>
+      <button class="big-btn b-azul" id="watchPlay" onclick="playWatch()">▶️ Empezar</button>
+    </div>
+  </section>
+
+  <!-- PRACTICA CONMIGO -->
+  <section id="practice" class="screen">
+    <div class="topbar">
+      <button class="btn-back" onclick="go('menu')">⬅️</button>
+      <span class="title">Practica conmigo</span>
+    </div>
+    <div class="stage">
+      <div class="big-emoji" id="pracEmoji">🐝</div>
+      <div class="letters" id="pracLetters"></div>
+      <div class="msg" id="pracMsg">Toca ▶️ para empezar</div>
+      <div class="hint" id="pracHint"></div>
+      <div class="row">
+        <button class="big-btn b-azul" id="pracPlay" onclick="practiceStep()">▶️ Empezar</button>
+        <button class="big-btn b-verde" id="pracSay" onclick="practiceSaid()" style="display:none">✅ ¡Lo dije!</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ¿CUAL LETRA SIGUE? -->
+  <section id="next" class="screen">
+    <div class="topbar">
+      <button class="btn-back" onclick="go('menu')">⬅️</button>
+      <span class="title">¿Cuál letra sigue?</span>
+    </div>
+    <div class="stage">
+      <div class="big-emoji" id="nextEmoji">🐝</div>
+      <div class="letters" id="nextLetters"></div>
+      <div class="msg" id="nextMsg"></div>
+      <div class="options" id="nextOptions"></div>
+    </div>
+  </section>
+
+  <!-- ATRAPA LA LETRA -->
+  <section id="catch" class="screen">
+    <div class="topbar">
+      <button class="btn-back" onclick="stopCatch();go('menu')">⬅️</button>
+      <span class="title">Atrapa la letra</span>
+    </div>
+    <div class="stage" style="min-height:auto;padding:14px;">
+      <div class="hud">
+        <span class="lives" id="catchLives">❤️❤️❤️</span>
+        <span id="catchTarget" style="font-size:18px;color:#5b7488;"></span>
+      </div>
+      <div class="letters" id="catchProgress"></div>
+      <div id="catchArea"></div>
+      <div class="msg" id="catchMsg"></div>
+    </div>
+  </section>
+
+  <!-- MODO CONCURSO -->
+  <section id="contest" class="screen">
+    <div class="topbar">
+      <button class="btn-back" onclick="stopContest();go('menu')">⬅️</button>
+      <span class="title">Modo Concurso 🏆</span>
+    </div>
+    <div class="stage" id="contestStage">
+      <div class="hud">
+        <span></span>
+        <span class="timer" id="contestTimer">⏱️ 30</span>
+      </div>
+      <div class="big-emoji" id="contestEmoji">🐝</div>
+      <div class="letters" id="contestLetters"></div>
+      <div class="msg" id="contestMsg">¡Escucha tu palabra!</div>
+      <div class="hint" id="contestHint"></div>
+      <div class="row" id="contestControls"></div>
+    </div>
+  </section>
+
+</div>
+<canvas id="confetti"></canvas>
+
+<script>
+/* ============ DATOS ============ */
+const WORDS = [
+  {w:"Eraser",      emoji:"🧽"},
+  {w:"Sharpener",   emoji:"✏️"},
+  {w:"Morning",     emoji:"🌅"},
+  {w:"Doctor",      emoji:"👨‍⚕️"},
+  {w:"Firefighter", emoji:"👨‍🚒"},
+  {w:"Excited",     emoji:"🤩"}
+];
+let current = null; // palabra elegida
+
+/* ============ NAVEGACION ============ */
+function go(id){
+  cancelSpeak();
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  window.scrollTo(0,0);
+}
+
+/* ============ PROGRESO (localStorage) ============ */
+function getStars(){ try{return JSON.parse(localStorage.getItem('sb_stars')||'{}');}catch(e){return {};} }
+function setStar(word){
+  const s=getStars(); s[word]=Math.min((s[word]||0)+1,3);
+  localStorage.setItem('sb_stars',JSON.stringify(s));
+}
+function starText(n){ return '⭐'.repeat(n)+'·'.repeat(3-n).replace(/·/g,'☆'); }
+
+/* ============ VOZ ============ */
+let voicesReady=false, enVoice=null;
+function pickVoice(){
+  const vs=speechSynthesis.getVoices();
+  enVoice = vs.find(v=>/en[-_]US/i.test(v.lang)) || vs.find(v=>/^en/i.test(v.lang)) || null;
+  voicesReady=true;
+}
+if('speechSynthesis' in window){
+  pickVoice();
+  speechSynthesis.onvoiceschanged=pickVoice;
+}
+function cancelSpeak(){ if('speechSynthesis' in window) speechSynthesis.cancel(); }
+// Habla un texto en inglés y llama cb al terminar
+function speak(text, cb){
+  if(!('speechSynthesis' in window)){ if(cb) setTimeout(cb,500); return; }
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang='en-US'; if(enVoice) u.voice=enVoice;
+  u.rate=0.85; u.pitch=1.05;
+  if(cb) u.onend=cb;
+  speechSynthesis.speak(u);
+}
+// Para deletrear una letra de forma clara
+function speakLetter(ch, cb){ speak(ch.toUpperCase(), cb); }
+
+/* ============ INICIO: pintar palabras ============ */
+function renderHome(){
+  const g=document.getElementById('wordGrid'); g.innerHTML='';
+  const stars=getStars();
+  WORDS.forEach((item,i)=>{
+    const c=document.createElement('div');
+    c.className='word-card';
+    c.innerHTML=`<span class="emoji">${item.emoji}</span>
+      <span class="name">${item.w}</span>
+      <span class="stars">${starText(stars[item.w]||0)}</span>`;
+    c.onclick=()=>chooseWord(i);
+    g.appendChild(c);
+  });
+}
+function chooseWord(i){
+  current=WORDS[i];
+  const cw=document.getElementById('chosenWord');
+  cw.innerHTML=`<span class="emoji">${current.emoji}</span> <span class="name">${current.w}</span>`;
+  go('menu');
+  speak(current.w);
+}
+
+/* ============ helpers de casillas ============ */
+function buildTiles(containerId, word, hidden=false){
+  const cont=document.getElementById(containerId); cont.innerHTML='';
+  [...word].forEach(ch=>{
+    const t=document.createElement('div');
+    t.className='tile'+(hidden?' empty':'');
+    t.textContent=ch.toUpperCase();
+    t.dataset.letter=ch.toUpperCase();
+    cont.appendChild(t);
+  });
+  return cont.children;
+}
+
+/* ============ 1) VER Y ESCUCHAR ============ */
+function startWatch(){
+  go('watch');
+  document.getElementById('watchEmoji').textContent=current.emoji;
+  document.getElementById('watchMsg').textContent='';
+  buildTiles('watchLetters', current.w, true);
+  document.getElementById('watchPlay').textContent='▶️ Empezar';
+}
+function playWatch(){
+  const tiles=document.getElementById('watchLetters').children;
+  const word=current.w; const msg=document.getElementById('watchMsg');
+  [...tiles].forEach(t=>t.className='tile empty');
+  document.getElementById('watchPlay').textContent='⏳...';
+  msg.textContent='Escucha la palabra...';
+  speak(word, ()=>{
+    let i=0;
+    function nextLetter(){
+      if(i>=word.length){
+        msg.textContent='¡Y otra vez!';
+        [...tiles].forEach(t=>t.className='tile show');
+        speak(word, ()=>{
+          document.getElementById('watchPlay').textContent='🔁 Ver de nuevo';
+          msg.textContent='¡Muy bien! 🎉';
+        });
+        return;
+      }
+      const t=tiles[i];
+      t.className='tile empty';
+      void t.offsetWidth;
+      t.textContent=word[i].toUpperCase();
+      t.className='tile show';
+      speakLetter(word[i], ()=>{ i++; setTimeout(nextLetter,250); });
+    }
+    msg.textContent='Deletreando...';
+    nextLetter();
+  });
+}
+
+/* ============ 2) PRACTICA CONMIGO ============ */
+let pracIndex=0;
+function startPractice(){
+  go('practice');
+  document.getElementById('pracEmoji').textContent=current.emoji;
+  buildTiles('pracLetters', current.w, true);
+  document.getElementById('pracMsg').textContent='Toca ▶️ para empezar';
+  document.getElementById('pracHint').textContent='';
+  document.getElementById('pracPlay').style.display='';
+  document.getElementById('pracPlay').textContent='▶️ Empezar';
+  document.getElementById('pracSay').style.display='none';
+  pracIndex=0;
+}
+function practiceStep(){
+  const word=current.w; const tiles=document.getElementById('pracLetters').children;
+  if(pracIndex===0){ speak(word); }
+  if(pracIndex>=word.length){ practiceDone(); return; }
+  const t=tiles[pracIndex];
+  t.textContent=word[pracIndex].toUpperCase();
+  t.className='tile show';
+  document.getElementById('pracMsg').textContent='Yo digo... ¡ahora tú!';
+  document.getElementById('pracHint').textContent='Repite la letra en voz alta 🎤';
+  document.getElementById('pracPlay').style.display='none';
+  document.getElementById('pracSay').style.display='';
+  speakLetter(word[pracIndex]);
+}
+function practiceSaid(){
+  const tiles=document.getElementById('pracLetters').children;
+  tiles[pracIndex].className='tile ok';
+  pracIndex++;
+  if(pracIndex>=current.w.length){ practiceDone(); }
+  else { setTimeout(practiceStep,300); }
+}
+function practiceDone(){
+  document.getElementById('pracMsg').textContent='¡Lo lograste! 🎉';
+  document.getElementById('pracHint').textContent='';
+  document.getElementById('pracSay').style.display='none';
+  const btn=document.getElementById('pracPlay');
+  btn.style.display=''; btn.textContent='🔁 Otra vez';
+  btn.onclick=()=>{ startPractice(); btn.onclick=practiceStep; };
+  setStar(current.w); confetti();
+  speak(current.w, ()=>spellAloud(current.w));
+}
+// deletrea en voz alta seguidito (para celebrar)
+function spellAloud(word){
+  let i=0;
+  (function n(){ if(i>=word.length)return; speakLetter(word[i],()=>{i++;n();}); })();
+}
+
+/* ============ 3) ¿CUAL LETRA SIGUE? ============ */
+let nextPos=0;
+function startNext(){
+  go('next');
+  document.getElementById('nextEmoji').textContent=current.emoji;
+  nextPos=0;
+  nextRound();
+}
+function nextRound(){
+  const word=current.w;
+  const tiles=buildTiles('nextLetters', word, false);
+  // mostrar letras hasta nextPos, ocultar el resto con "?"
+  [...tiles].forEach((t,i)=>{
+    if(i<nextPos){ t.className='tile show'; }
+    else if(i===nextPos){ t.className='tile'; t.textContent='?'; t.style.color='#cdd'; }
+    else { t.className='tile empty'; }
+  });
+  if(nextPos>=word.length){ // terminó
+    document.getElementById('nextMsg').textContent='¡Completaste la palabra! 🎉';
+    document.getElementById('nextOptions').innerHTML=
+      '<button class="big-btn b-verde" onclick="restartNext()">🔁 Otra vez</button>';
+    setStar(word); confetti(); speak(word);
+    return;
+  }
+  document.getElementById('nextMsg').textContent='¿Qué letra sigue? 🤔';
+  // construir opciones: la correcta + 2 distractores
+  const correct=word[nextPos].toUpperCase();
+  const opts=new Set([correct]);
+  const alpha='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  while(opts.size<3){ opts.add(alpha[Math.floor(Math.random()*26)]); }
+  const arr=[...opts].sort(()=>Math.random()-0.5);
+  const cont=document.getElementById('nextOptions'); cont.innerHTML='';
+  arr.forEach((ch,k)=>{
+    const b=document.createElement('button');
+    b.className='opt c'+(k%3+1); b.textContent=ch;
+    b.onclick=()=>chooseNext(ch,correct,b);
+    cont.appendChild(b);
+  });
+  // pista: deletrea lo que va
+  speakLetter(correct); // ayudita: dice la letra correcta una vez
+}
+function chooseNext(ch,correct,btn){
+  const tiles=document.getElementById('nextLetters').children;
+  if(ch===correct){
+    tiles[nextPos].textContent=correct; tiles[nextPos].style.color='';
+    tiles[nextPos].className='tile ok';
+    speakLetter(correct);
+    nextPos++;
+    setTimeout(nextRound,500);
+  } else {
+    btn.classList.add('bad'); btn.style.background='var(--rojo)';
+    document.getElementById('nextMsg').textContent='¡Casi! Prueba otra 💪';
+    setTimeout(()=>{btn.classList.remove('bad');},400);
+  }
+}
+function restartNext(){ nextPos=0; nextRound(); }
+
+/* ============ 4) ATRAPA LA LETRA ============ */
+let catchPos=0, catchLives=3, catchTimer=null, catchSpawns=[];
+function startCatch(){
+  go('catch');
+  catchPos=0; catchLives=3;
+  document.getElementById('catchLives').textContent='❤️❤️❤️';
+  document.getElementById('catchMsg').textContent='';
+  buildTiles('catchProgress', current.w, true);
+  document.getElementById('catchTarget').textContent='Busca la: '+current.w[0].toUpperCase();
+  document.getElementById('catchArea').innerHTML='';
+  speak(current.w, ()=>{ runCatch(); });
+}
+function runCatch(){
+  stopCatch();
+  catchTimer=setInterval(spawnLetter, 1100);
+  spawnLetter();
+}
+function stopCatch(){
+  if(catchTimer){clearInterval(catchTimer);catchTimer=null;}
+  catchSpawns.forEach(s=>{if(s.raf)cancelAnimationFrame(s.raf);});
+  catchSpawns=[];
+}
+function spawnLetter(){
+  if(catchPos>=current.w.length) return;
+  const area=document.getElementById('catchArea');
+  const correct=current.w[catchPos].toUpperCase();
+  const alpha='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  // 50% que sea la correcta, sino una al azar
+  let ch = Math.random()<0.55 ? correct : alpha[Math.floor(Math.random()*26)];
+  const el=document.createElement('div');
+  el.className='falling'; el.textContent=ch;
+  const colors=['#2f9be0','#8b6df0','#ff9f43','#ff7eb6','#3ec96a'];
+  el.style.background=colors[Math.floor(Math.random()*colors.length)];
+  const maxX=area.clientWidth-60;
+  let x=Math.random()*maxX, y=-60;
+  el.style.left=x+'px'; el.style.top=y+'px';
+  area.appendChild(el);
+  const sp={el,raf:null};
+  catchSpawns.push(sp);
+  const speed=1.4+Math.random()*0.8+catchPos*0.15;
+  function fall(){
+    y+=speed; el.style.top=y+'px';
+    if(y>area.clientHeight){ el.remove(); return; }
+    sp.raf=requestAnimationFrame(fall);
+  }
+  el.onclick=()=>{
+    if(ch===current.w[catchPos].toUpperCase()){
+      catchGood(); el.remove();
+    } else {
+      catchBad(el);
+    }
+  };
+  sp.raf=requestAnimationFrame(fall);
+}
+function catchGood(){
+  const tiles=document.getElementById('catchProgress').children;
+  tiles[catchPos].textContent=current.w[catchPos].toUpperCase();
+  tiles[catchPos].className='tile ok';
+  speakLetter(current.w[catchPos]);
+  catchPos++;
+  if(catchPos>=current.w.length){
+    stopCatch();
+    document.getElementById('catchMsg').textContent='¡Atrapaste toda la palabra! 🎉';
+    document.getElementById('catchTarget').textContent='';
+    document.getElementById('catchArea').innerHTML=
+      '<div style="display:flex;height:100%;align-items:center;justify-content:center">'+
+      '<button class="big-btn b-verde" onclick="startCatch()">🔁 Otra vez</button></div>';
+    setStar(current.w); confetti(); speak(current.w);
+  } else {
+    document.getElementById('catchTarget').textContent='Busca la: '+current.w[catchPos].toUpperCase();
+  }
+}
+function catchBad(el){
+  el.classList.add('bad');
+  catchLives--;
+  document.getElementById('catchLives').textContent='❤️'.repeat(catchLives)+'🖤'.repeat(3-catchLives);
+  el.remove();
+  if(catchLives<=0){
+    stopCatch();
+    document.getElementById('catchMsg').textContent='¡Inténtalo otra vez! 💪';
+    document.getElementById('catchArea').innerHTML=
+      '<div style="display:flex;height:100%;align-items:center;justify-content:center">'+
+      '<button class="big-btn b-azul" onclick="startCatch()">🔁 Volver a jugar</button></div>';
+  }
+}
+
+/* ============ 5) MODO CONCURSO ============ */
+let contestTime=30, contestInterval=null, contestRevealed=0;
+function startContest(){
+  go('contest');
+  stopContest();
+  contestTime=30; contestRevealed=0;
+  document.getElementById('contestEmoji').textContent='🤔';
+  document.getElementById('contestTimer').textContent='⏱️ 30';
+  document.getElementById('contestTimer').className='timer';
+  document.getElementById('contestMsg').textContent='Escucha tu palabra...';
+  document.getElementById('contestHint').textContent='';
+  buildTiles('contestLetters', current.w, true);
+  const ctrl=document.getElementById('contestControls'); ctrl.innerHTML='';
+  // primero solo dice la palabra (NO muestra emoji ni letras), como el concurso real
+  speak('Your word is', ()=>{
+    speak(current.w, ()=>{
+      startContestTimer();
+      showContestControls();
+    });
+  });
+}
+function showContestControls(){
+  document.getElementById('contestMsg').textContent='¡Deletrea en voz alta! 🎤';
+  document.getElementById('contestHint').textContent='Toca cada letra mientras la dices';
+  const ctrl=document.getElementById('contestControls'); ctrl.innerHTML='';
+  const rep=document.createElement('button');
+  rep.className='big-btn b-amar'; rep.textContent='🔁 Repetir palabra';
+  rep.onclick=()=>speak(current.w);
+  const rev=document.createElement('button');
+  rev.className='big-btn b-azul'; rev.textContent='👉 Siguiente letra';
+  rev.onclick=contestReveal;
+  ctrl.appendChild(rep); ctrl.appendChild(rev);
+}
+function startContestTimer(){
+  contestInterval=setInterval(()=>{
+    contestTime--;
+    const el=document.getElementById('contestTimer');
+    el.textContent='⏱️ '+contestTime;
+    if(contestTime<=10) el.className='timer warn';
+    if(contestTime<=0){ contestEnd(false); }
+  },1000);
+}
+function contestReveal(){
+  const word=current.w; const tiles=document.getElementById('contestLetters').children;
+  if(contestRevealed>=word.length){ return; }
+  const t=tiles[contestRevealed];
+  t.textContent=word[contestRevealed].toUpperCase();
+  t.className='tile ok';
+  speakLetter(word[contestRevealed]);
+  contestRevealed++;
+  if(contestRevealed>=word.length){ contestEnd(true); }
+}
+function contestEnd(win){
+  stopContest();
+  const used=30-contestTime;
+  const stage=document.getElementById('contestStage');
+  if(win){
+    setStar(current.w); confetti();
+    stage.innerHTML=`<div class="result-card">
+      <div class="big">🏆</div>
+      <h2 style="color:var(--verde)">¡Excelente!</h2>
+      <p style="font-size:20px">Deletreaste <b>${current.w}</b></p>
+      <p style="font-size:18px;color:#6b8093">Tiempo: ${used} segundos ⏱️</p>
+      <div class="row" style="margin-top:14px">
+        <button class="big-btn b-verde" onclick="startContest()">🔁 Otra vez</button>
+        <button class="big-btn b-azul" onclick="go('home')">🏠 Inicio</button>
+      </div></div>`;
+    speak(current.w);
+  } else {
+    stage.innerHTML=`<div class="result-card">
+      <div class="big">⏰</div>
+      <h2 style="color:var(--naranja)">¡Se acabó el tiempo!</h2>
+      <p style="font-size:20px">No te preocupes, ¡practica otra vez!</p>
+      <div class="row" style="margin-top:14px">
+        <button class="big-btn b-azul" onclick="startContest()">🔁 Intentar de nuevo</button>
+        <button class="big-btn b-amar" onclick="startWatch()">👁️ Ver y Escuchar</button>
+      </div></div>`;
+  }
+}
+function stopContest(){ if(contestInterval){clearInterval(contestInterval);contestInterval=null;} }
+
+/* ============ CONFETI ============ */
+const cv=document.getElementById('confetti'); const ctx=cv.getContext('2d');
+let parts=[], confAnim=null;
+function resizeCv(){ cv.width=innerWidth; cv.height=innerHeight; }
+resizeCv(); window.addEventListener('resize',resizeCv);
+function confetti(){
+  const cols=['#ffd23f','#2f9be0','#3ec96a','#ff7eb6','#8b6df0','#ff9f43'];
+  for(let i=0;i<120;i++){
+    parts.push({x:innerWidth/2,y:innerHeight/3,
+      vx:(Math.random()-0.5)*12, vy:Math.random()*-12-4,
+      g:0.3+Math.random()*0.2, s:6+Math.random()*8,
+      c:cols[Math.floor(Math.random()*cols.length)], r:Math.random()*6});
+  }
+  if(!confAnim) confLoop();
+}
+function confLoop(){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  parts.forEach(p=>{ p.vy+=p.g; p.x+=p.vx; p.y+=p.vy; p.r+=0.2;
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.r);
+    ctx.fillStyle=p.c; ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s); ctx.restore();
+  });
+  parts=parts.filter(p=>p.y<cv.height+20);
+  if(parts.length){ confAnim=requestAnimationFrame(confLoop); }
+  else { ctx.clearRect(0,0,cv.width,cv.height); confAnim=null; }
+}
+
+/* ============ ARRANQUE ============ */
+renderHome();
+// "despierta" la voz al primer toque (requisito de móviles)
+document.body.addEventListener('touchstart',function once(){
+  if('speechSynthesis' in window){ const u=new SpeechSynthesisUtterance(' '); speechSynthesis.speak(u);}
+  document.body.removeEventListener('touchstart',once);
+},{once:true});
+</script>
+</body>
+</html>
