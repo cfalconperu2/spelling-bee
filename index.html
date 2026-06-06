@@ -285,6 +285,7 @@ let current = null; // palabra elegida
 /* ============ NAVEGACION ============ */
 function go(id){
   cancelSpeak();
+  if(typeof stopListen==='function') stopListen();
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   window.scrollTo(0,0);
@@ -321,6 +322,57 @@ function speak(text, cb){
 }
 // Para deletrear una letra de forma clara
 function speakLetter(ch, cb){ speak(ch.toUpperCase(), cb); }
+
+/* ============ RECONOCIMIENTO DE VOZ (MICRÓFONO) ============ */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MIC_OK = !!SR;
+// Formas en que el motor de voz puede "escuchar" cada letra del inglés
+const LETTER_HEARD = {
+  A:['a','ay','eh','hey'], B:['b','be','bee','bea'], C:['c','see','sea','si'],
+  D:['d','de','dee','the'], E:['e','ee','eh','he'], F:['f','ef','eff','if'],
+  G:['g','gee','ge','jee'], H:['h','aitch','ache','age','each'], I:['i','eye','ai','hi'],
+  J:['j','jay','jey','gay'], K:['k','kay','okay','que'], L:['l','el','ell','hell'],
+  M:['m','em','am'], N:['n','en','and','in'], O:['o','oh','ow','owe'],
+  P:['p','pe','pee','pea'], Q:['q','cue','queue','kyu','cute'], R:['r','ar','are','art'],
+  S:['s','es','ess','yes'], T:['t','te','tea','tee'], U:['u','you','yu','ew'],
+  V:['v','ve','vee','we'], W:['w','double u','doubleyou','dub'], X:['x','ex','eks','ax'],
+  Y:['y','why','wai','way'], Z:['z','zee','zed','see']
+};
+function matchesLetter(transcript, letter){
+  const t = transcript.toLowerCase().trim().replace(/[^a-z ]/g,'');
+  const L = letter.toUpperCase();
+  if(t===L.toLowerCase()) return true;
+  const forms = LETTER_HEARD[L] || [L.toLowerCase()];
+  // acepta si alguna palabra dicha coincide con una forma esperada
+  const words = t.split(/\s+/);
+  return forms.some(f => words.includes(f) || t===f);
+}
+let recog=null, recogActive=false;
+// Escucha una letra; onResult(true/false) cuando entiende algo, onState(estado) para UI
+function listenLetter(letter, onResult, onState){
+  if(!MIC_OK){ if(onState) onState('no-mic'); return; }
+  try{
+    if(recog){ recog.onresult=recog.onerror=recog.onend=null; recog.abort(); }
+  }catch(e){}
+  recog = new SR();
+  recog.lang='en-US'; recog.interimResults=false; recog.maxAlternatives=5; recog.continuous=false;
+  recogActive=true;
+  if(onState) onState('listening');
+  recog.onresult=(ev)=>{
+    let hit=false;
+    for(let i=0;i<ev.results.length;i++){
+      for(let j=0;j<ev.results[i].length;j++){
+        if(matchesLetter(ev.results[i][j].transcript, letter)){ hit=true; break; }
+      }
+    }
+    recogActive=false;
+    onResult(hit, ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '');
+  };
+  recog.onerror=(e)=>{ recogActive=false; if(onState) onState('error:'+e.error); };
+  recog.onend=()=>{ if(recogActive){ recogActive=false; if(onState) onState('ended'); } };
+  try{ recog.start(); }catch(e){ if(onState) onState('error:start'); }
+}
+function stopListen(){ try{ if(recog){recogActive=false; recog.abort();} }catch(e){} }
 
 /* ============ INICIO: pintar palabras ============ */
 function renderHome(){
@@ -395,46 +447,84 @@ function playWatch(){
   });
 }
 
-/* ============ 2) PRACTICA CONMIGO ============ */
-let pracIndex=0;
+/* ============ 2) PRACTICA CONMIGO (con micrófono) ============ */
+let pracIndex=0, pracTries=0;
 function startPractice(){
   go('practice');
+  stopListen();
   document.getElementById('pracEmoji').textContent=current.emoji;
   buildTiles('pracLetters', current.w, true);
+  document.getElementById('pracHint').textContent = MIC_OK
+    ? 'La app dirá una letra y tú la repites 🎤'
+    : '⚠️ Este navegador no tiene micrófono. Usa el botón "✅ ¡Lo dije!"';
   document.getElementById('pracMsg').textContent='Toca ▶️ para empezar';
-  document.getElementById('pracHint').textContent='';
-  document.getElementById('pracPlay').style.display='';
-  document.getElementById('pracPlay').textContent='▶️ Empezar';
+  const play=document.getElementById('pracPlay');
+  play.style.display=''; play.textContent='▶️ Empezar'; play.onclick=practiceStep;
   document.getElementById('pracSay').style.display='none';
-  pracIndex=0;
+  pracIndex=0; pracTries=0;
 }
 function practiceStep(){
   const word=current.w; const tiles=document.getElementById('pracLetters').children;
-  if(pracIndex===0){ speak(word); }
+  if(pracIndex===0 && pracTries===0){ /* nada, ya habló al elegir */ }
   if(pracIndex>=word.length){ practiceDone(); return; }
   const t=tiles[pracIndex];
   t.textContent=word[pracIndex].toUpperCase();
   t.className='tile show';
-  document.getElementById('pracMsg').textContent='Yo digo... ¡ahora tú!';
-  document.getElementById('pracHint').textContent='Repite la letra en voz alta 🎤';
   document.getElementById('pracPlay').style.display='none';
+  // botón de respaldo siempre visible (por si el micro falla)
   document.getElementById('pracSay').style.display='';
-  speakLetter(word[pracIndex]);
+  // 1) la app dice la letra; 2) luego escucha al niño
+  speakLetter(word[pracIndex], ()=>{ practiceListen(); });
 }
-function practiceSaid(){
+function practiceListen(){
+  const letter=current.w[pracIndex];
+  if(!MIC_OK){
+    document.getElementById('pracMsg').textContent='Repite: '+letter.toUpperCase();
+    document.getElementById('pracHint').textContent='Di la letra y toca "✅ ¡Lo dije!"';
+    return;
+  }
+  document.getElementById('pracMsg').innerHTML='<span class="mic-dot"></span>¡Tu turno! Di: '+letter.toUpperCase();
+  document.getElementById('pracHint').textContent='Te estoy escuchando... 🎤';
+  listenLetter(letter, (hit, heard)=>{
+    if(hit){ practiceCorrect(); }
+    else {
+      pracTries++;
+      if(pracTries>=2){
+        // tras 2 intentos, ayuda y avanza para no frustrar al niño
+        document.getElementById('pracMsg').textContent='¡Buen intento! Escucha otra vez 👂';
+        speakLetter(letter, ()=>{ pracTries=0; practiceCorrect(); });
+      } else {
+        document.getElementById('pracMsg').textContent='Casi... ¡otra vez! 💪 (dijiste: '+(heard||'?')+')';
+        speakLetter(letter, ()=>practiceListen());
+      }
+    }
+  }, (state)=>{
+    if(state==='error:not-allowed'||state==='error:service-not-allowed'){
+      document.getElementById('pracHint').textContent='🔒 Activa el permiso del micrófono y recarga';
+    } else if(state.startsWith('error')||state==='ended'){
+      document.getElementById('pracHint').textContent='No te escuché bien. Toca "✅ ¡Lo dije!" o intenta de nuevo';
+    }
+  });
+}
+function practiceCorrect(){
+  stopListen();
   const tiles=document.getElementById('pracLetters').children;
   tiles[pracIndex].className='tile ok';
-  pracIndex++;
-  if(pracIndex>=current.w.length){ practiceDone(); }
-  else { setTimeout(practiceStep,300); }
+  document.getElementById('pracMsg').textContent='¡Muy bien! ✅';
+  pracTries=0; pracIndex++;
+  if(pracIndex>=current.w.length){ setTimeout(practiceDone,400); }
+  else { setTimeout(practiceStep,500); }
 }
+// botón de respaldo manual
+function practiceSaid(){ if(pracIndex<current.w.length) practiceCorrect(); }
 function practiceDone(){
+  stopListen();
   document.getElementById('pracMsg').textContent='¡Lo lograste! 🎉';
   document.getElementById('pracHint').textContent='';
   document.getElementById('pracSay').style.display='none';
   const btn=document.getElementById('pracPlay');
   btn.style.display=''; btn.textContent='🔁 Otra vez';
-  btn.onclick=()=>{ startPractice(); btn.onclick=practiceStep; };
+  btn.onclick=()=>startPractice();
   setStar(current.w); confetti();
   speak(current.w, ()=>spellAloud(current.w));
 }
